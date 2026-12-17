@@ -544,7 +544,14 @@ pub fn create(options: Options) -> Result<(Display, FrameSink), String> {
     }
     let flags = unsafe { (api.get_window_flags)(window) };
     let on = unsafe { (api.get_display_for_window)(window) };
-    let driver = if matches!(surface, NativeWindow::Wayland { .. }) { "Wayland" } else { "X11" };
+    let driver = match surface {
+        #[cfg(target_os = "android")]
+        NativeWindow::Android { .. } => "Android",
+        #[cfg(not(target_os = "android"))]
+        NativeWindow::Wayland { .. } => "Wayland",
+        #[cfg(not(target_os = "android"))]
+        NativeWindow::Xlib { .. } => "X11",
+    };
     eprintln!("[window] SDL {} on {driver}, on {}", sb4_sdl::words(version), sb4_sdl::text_of(unsafe { (api.get_display_name)(on) }));
     // The desktop tells a window when it gets the focus and loses it, not that it opened without:
     // the player may be working in another program by now.

@@ -1,0 +1,10 @@
+[package]
+name = "sb4-settings"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+description = "Settings schema shared by the SB4 Recomp launcher and game runtime"
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+toml = "1"

@@ -1,0 +1,28 @@
+[package]
+name = "sb4-input"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+description = "Host keyboard, mouse and gamepad, mapped through the player's bindings to a Wii Remote with a Nunchuk"
+
+[dependencies]
+sb4-settings = { path = "../settings" }
+
+[target.'cfg(not(any(windows, target_os = "macos")))'.dependencies]
+# Linux: every gamepad is read through the system's SDL 3.
+sb4-sdl = { path = "../sdl" }
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = [
+    "Win32_Foundation",
+    "Win32_System_LibraryLoader",
+    "Win32_UI_Input_XboxController",
+] }
+# Gamepads XInput does not serve (see `other.rs`), read as the launcher reads its gamepads.
+gilrs = "0.11"
+
+[target.'cfg(target_os = "macos")'.dependencies]
+# Loads SDL 3's library (`sdl.rs`).
+libloading = "0.8"
+# Every gamepad SDL cannot read, as the launcher reads its gamepads (`other.rs`).
+gilrs = "0.11"

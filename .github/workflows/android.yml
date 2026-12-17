@@ -1,0 +1,90 @@
+# Starship-Android: APK de Super Mario Galaxy 2 construido íntegramente en GitHub Actions.
+#
+# El repositorio NO contiene el juego. Los datos se descargan de un repo PRIVADO de datos
+# (variable DATA_REPO) desde su release "game-data", usando el secreto DATA_REPO_TOKEN
+# (token de grano fino, permiso contents: read sobre ese repo).
+#
+# Formato esperado del release:
+#   - DATA.zip  (sys/ + files/ de tu disco extraído), o
+#   - DATA.zip.part-aa, DATA.zip.part-ab, ... si pasa de 2 GB (se unen aquí).
+# Se verifica el SHA-256 de sys/main.dol contra la variable SMG2_MAIN_DOL_SHA256.
+#
+# ESTADO: el paso de Android (cargo-ndk + APK) está pendiente del port. Este workflow solo
+# descarga, verifica y recompila el código para el host; NO produce APK todavía.
+
+name: Android APK (pendiente del port)
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 240
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Comprobar secretos y variables
+        env:
+          DATA_REPO: ${{ vars.DATA_REPO }}
+          DATA_REPO_TOKEN: ${{ secrets.DATA_REPO_TOKEN }}
+          MAIN_DOL_SHA256: ${{ vars.SMG2_MAIN_DOL_SHA256 }}
+        run: |
+          set -e
+          [ -n "$DATA_REPO" ] || { echo "::error::Falta la variable DATA_REPO (owner/repo del repo privado de datos)."; exit 1; }
+          [ -n "$DATA_REPO_TOKEN" ] || { echo "::error::Falta el secreto DATA_REPO_TOKEN."; exit 1; }
+          [ -n "$MAIN_DOL_SHA256" ] || { echo "::error::Falta la variable SMG2_MAIN_DOL_SHA256."; exit 1; }
+
+      - name: Descargar el DATA desde el repo privado
+        env:
+          GH_TOKEN: ${{ secrets.DATA_REPO_TOKEN }}
+          DATA_REPO: ${{ vars.DATA_REPO }}
+        run: |
+          set -e
+          mkdir -p "$RUNNER_TEMP/data-dl" && cd "$RUNNER_TEMP/data-dl"
+          gh release download game-data -R "$DATA_REPO" -p 'DATA.zip*' \
+            || { echo "::error::No pude bajar el release 'game-data' de $DATA_REPO. Revisa el token y el nombre del release."; exit 1; }
+          if ls DATA.zip.part-* >/dev/null 2>&1; then
+            cat DATA.zip.part-* > DATA.zip
+          fi
+          unzip -q DATA.zip -d extracted
+          # Aceptar el zip con sys/ y files/ en la raíz o un nivel abajo.
+          ROOT=$(dirname "$(find extracted -path '*/sys/main.dol' | head -n 1)")/..
+          [ -f "$ROOT/sys/main.dol" ] || { echo "::error::El zip no contiene sys/main.dol."; exit 1; }
+          mkdir -p "$GITHUB_WORKSPACE/extracted"
+          cp -a "$ROOT/." "$GITHUB_WORKSPACE/extracted/"
+
+      - name: Verificar el disco
+        env:
+          MAIN_DOL_SHA256: ${{ vars.SMG2_MAIN_DOL_SHA256 }}
+        run: |
+          set -e
+          cd "$GITHUB_WORKSPACE/extracted"
+          for f in sys/boot.bin sys/bi2.bin sys/fst.bin sys/apploader.img sys/main.dol; do
+            [ -f "$f" ] || { echo "::error::Falta $f en el DATA."; exit 1; }
+          done
+          [ -d files ] || { echo "::error::Falta la carpeta files/ en el DATA."; exit 1; }
+          echo "$MAIN_DOL_SHA256  sys/main.dol" | sha256sum -c - \
+            || { echo "::error::sys/main.dol no coincide con SMG2_MAIN_DOL_SHA256. Es otra versión o región del juego."; exit 1; }
+          # Limpiar el zip descargado para no ocupar disco en el runner.
+          rm -rf "$RUNNER_TEMP/data-dl"
+
+      - name: Instalar Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android
+
+      - name: Caché de Cargo
+        uses: Swatinem/rust-cache@v2
+
+      - name: Recompilar el código del juego (host)
+        run: |
+          set -e
+          cargo build --release -p sb4
+          target/release/sb4 recompile extracted
+          test -d game/code || { echo "::error::sb4 recompile no generó game/code."; exit 1; }
+
+      - name: Build Android (pendiente)
+        run: |
+          echo "::error::El build de Android aún no está implementado. Falta el crate de plataforma Android, cargo-ndk y el empaquetado en APK."
+          exit 1

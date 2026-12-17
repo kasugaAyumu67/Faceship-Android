@@ -10,8 +10,10 @@ import android.os.Handler;
 import android.os.Looper;
 import android.provider.OpenableColumns;
 import android.view.Gravity;
+import android.view.View;
 import android.widget.Button;
 import android.widget.LinearLayout;
+import android.widget.ScrollView;
 import android.widget.TextView;
 
 import java.io.File;
@@ -19,8 +21,9 @@ import java.io.IOException;
 import java.io.InputStream;
 
 /**
- * The first screen: it asks for the player's game (a .zip of the DATA folder), checks it and
- * unpacks it, then starts the game. When the game is already there, it goes straight to the game.
+ * The first screen. When the previous run did not end on purpose, it shows that run's log and the
+ * game's crash reports, to share. Otherwise it asks for the player's game (a .zip of the DATA folder)
+ * when it is missing, checks and unpacks it, and starts the game.
  */
 public class SetupActivity extends Activity {
 
@@ -29,6 +32,7 @@ public class SetupActivity extends Activity {
     static final String EXTRA_CHANGE = "change";
 
     private final Handler ui = new Handler(Looper.getMainLooper());
+    private LinearLayout box;
     private TextView status;
     private Button choose;
 
@@ -45,10 +49,11 @@ public class SetupActivity extends Activity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
-        LinearLayout box = new LinearLayout(this);
-        box.setOrientation(LinearLayout.VERTICAL);
-        box.setGravity(Gravity.CENTER);
         int pad = Math.round(24 * getResources().getDisplayMetrics().density);
+
+        box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setGravity(Gravity.CENTER_HORIZONTAL);
         box.setPadding(pad, pad, pad, pad);
         box.setBackgroundColor(Color.BLACK);
 
@@ -62,14 +67,22 @@ public class SetupActivity extends Activity {
         choose.setText("Choose the game (.zip)");
         choose.setOnClickListener(v -> pick());
         box.addView(choose);
-        setContentView(box);
 
+        ScrollView scroll = new ScrollView(this);
+        scroll.addView(box);
+        setContentView(scroll);
+
+        String unfinished = RunLog.unfinishedPrevious(this);
+        if (unfinished != null) {
+            showReport(unfinished);
+            return;
+        }
         if (getIntent().getBooleanExtra(EXTRA_CHANGE, false)) {
             showPicker("Choose the game data to use.");
             return;
         }
         status.setText("Checking the game…");
-        choose.setVisibility(android.view.View.GONE);
+        choose.setVisibility(View.GONE);
         new Thread(() -> {
             File folder = new File(gameFolder(this), DataImporter.DATA_FOLDER);
             boolean ready = folder.isDirectory() && DataImporter.problem(folder) == null;
@@ -91,9 +104,43 @@ public class SetupActivity extends Activity {
         }).start();
     }
 
+    // The previous run's log and crash report, with buttons to share them or to start the game anyway.
+    private void showReport(String log) {
+        StringBuilder text = new StringBuilder(log);
+        String crash = RunLog.newestCrashReport(this);
+        if (crash != null) {
+            text.append("\n\n--- crash report ---\n").append(crash);
+        }
+        String shared = RunLog.limit(text.toString());
+
+        status.setText("The last run did not end normally. Share this log so it can be looked at:");
+        TextView body = new TextView(this);
+        body.setText(shared);
+        body.setTextColor(Color.LTGRAY);
+        body.setTextSize(11);
+        body.setTypeface(android.graphics.Typeface.MONOSPACE);
+        box.addView(body);
+
+        Button share = new Button(this);
+        share.setText("Share log");
+        share.setOnClickListener(v -> {
+            Intent send = new Intent(Intent.ACTION_SEND);
+            send.setType("text/plain");
+            send.putExtra(Intent.EXTRA_SUBJECT, "Super Mario Galaxy 2 log");
+            send.putExtra(Intent.EXTRA_TEXT, shared);
+            startActivity(Intent.createChooser(send, "Share log"));
+        });
+        box.addView(share);
+
+        Button start = new Button(this);
+        start.setText("Start the game");
+        start.setOnClickListener(v -> startGame());
+        box.addView(start);
+    }
+
     private void showPicker(String message) {
         status.setText(message);
-        choose.setVisibility(android.view.View.VISIBLE);
+        choose.setVisibility(View.VISIBLE);
         choose.setEnabled(true);
     }
 

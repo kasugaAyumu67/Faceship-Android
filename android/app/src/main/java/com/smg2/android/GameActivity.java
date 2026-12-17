@@ -17,17 +17,18 @@ import org.libsdl.app.SDLActivity;
  */
 public class GameActivity extends SDLActivity {
 
-    static {
-        // libmain.so is loaded here too, so the JNI functions in it can be found by the VM.
-        System.loadLibrary("main");
-    }
-
     /** The touch state (see sb4_input::touch). Buttons are sb4_input::button bits; the pointer is in 0..1 of the view. */
     static native void nativeSetTouch(int buttons, boolean shake, float stickX, float stickY,
                                       boolean hasPointer, float pointerX, float pointerY);
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
+        RunLog.start(this);
+        // libmain.so (the game) is loaded here too, so the JNI functions in it can be found by the VM. Done
+        // after the log starts, so a failure to load it is in the log.
+        System.out.println("loading libmain.so");
+        System.loadLibrary("main");
+        System.out.println("libmain.so loaded");
         // The runtime reads settings.toml from APPDATA/sb4-recomp (crates/settings): point it at this app's folder.
         try {
             Os.setenv("APPDATA", getFilesDir().getAbsolutePath(), true);
@@ -68,6 +69,14 @@ public class GameActivity extends SDLActivity {
         if (hasFocus) {
             immersive();
         }
+    }
+
+    @Override
+    protected void onDestroy() {
+        if (isFinishing()) {
+            RunLog.end();
+        }
+        super.onDestroy();
     }
 
     /** Back to the data picker (the touch overlay's "Game data" button). */

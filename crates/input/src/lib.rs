@@ -44,6 +44,19 @@ pub mod button {
     pub const C: u32 = 1 << 12;
 }
 
+/// What the phone's touch controls hold right now (see [`touch`]).
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct TouchState {
+    /// The [`button`] bits held.
+    pub buttons: u32,
+    /// The Nunchuk stick, x right and y up, within the unit circle.
+    pub stick: [f32; 2],
+    /// Where the Wii Remote points (picture coordinates, as for [`cursor`]), or `None` for nowhere.
+    pub pointer: Option<[f32; 2]>,
+    /// The Shake button is held.
+    pub shake: bool,
+}
+
 /// What the player is doing with the Wii Remote and Nunchuk right now.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Remote {
@@ -556,6 +569,8 @@ struct Host {
     scripted_pointer: Option<[f32; 2]>,
     /// Where a scripted run holds the Nunchuk stick, set by [`stick`].
     scripted_stick: [f32; 2],
+    /// What the phone's touch controls hold, set by [`touch`].
+    touch: TouchState,
     /// Pointer driven by the right stick (and the gamepad's turning and touchpad).
     stick_pointer: [f32; 2],
     /// The first player's gamepads' sensors and touchpad as last read (those of the first
@@ -604,6 +619,7 @@ impl Host {
             scripted_only: false,
             scripted_pointer: None,
             scripted_stick: [0.0, 0.0],
+            touch: TouchState::default(),
             stick_pointer: [0.0, 0.0],
             motion: None,
             feel: Feel::default(),
@@ -813,6 +829,16 @@ impl Host {
             self.desk.clear_taps();
         }
         remote.pointer = self.point(pad.as_ref(), felt, dt);
+        // The phone's touch controls add to the player's input (they are the player's own input).
+        let touch = self.touch;
+        remote.buttons |= touch.buttons;
+        if touch.stick != [0.0, 0.0] {
+            remote.stick = touch.stick;
+        }
+        remote.shake |= touch.shake;
+        if touch.pointer.is_some() {
+            remote.pointer = touch.pointer;
+        }
         remote.lean = felt.up.filter(|_| self.settings.motion_tilt).map(motion::lean);
         vr.map_or(remote, |vr| join(remote, vr))
     }
@@ -1255,6 +1281,12 @@ pub fn point(position: Option<[f32; 2]>) {
 /// scripted run; `[0, 0]` lets go.
 pub fn stick(position: [f32; 2]) {
     with_host(|h| h.scripted_stick = clamp_unit(position));
+}
+
+/// Sets what the phone's touch controls hold, from now on (until the next call). The game reads it
+/// on top of the keyboard, mouse and gamepads, so it works without any of them.
+pub fn touch(state: TouchState) {
+    with_host(|h| h.touch = state);
 }
 
 /// Turns the gamepads' rumble on or off (the Wii Remote's motor).

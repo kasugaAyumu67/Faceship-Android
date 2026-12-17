@@ -5,6 +5,8 @@
 extern crate sb4_runtime;
 
 mod hooks;
+// The phone's touch controls (JNI from the Android overlay); compiled everywhere so the host checks it.
+mod touch;
 mod messages;
 mod remote;
 mod removed;

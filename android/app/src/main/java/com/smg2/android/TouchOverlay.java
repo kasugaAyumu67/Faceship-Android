@@ -484,7 +484,7 @@ public class TouchOverlay extends View {
         if (pressed) {
             ringPaint.setColor(c == WII ? Color.YELLOW : Color.WHITE);
             ringPaint.setAlpha(200);
-            canvas.drawRoundRect(r, dp(10), dp(10), dp(4), dp(4), ringPaint);
+            canvas.drawRoundRect(r, dp(10), dp(10), ringPaint);
         }
         if (editing) {
             if (c == selected) {

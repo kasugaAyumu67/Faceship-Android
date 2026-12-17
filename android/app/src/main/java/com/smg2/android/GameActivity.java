@@ -1,7 +1,11 @@
 package com.smg2.android;
 
 import android.os.Bundle;
+import android.system.ErrnoException;
+import android.system.Os;
 import android.view.Gravity;
+import android.view.View;
+import android.view.WindowManager;
 import android.widget.FrameLayout;
 
 import org.libsdl.app.SDLActivity;
@@ -24,12 +28,52 @@ public class GameActivity extends SDLActivity {
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
+        // The runtime reads settings.toml from APPDATA/sb4-recomp (crates/settings): point it at this app's folder.
+        try {
+            Os.setenv("APPDATA", getFilesDir().getAbsolutePath(), true);
+        } catch (ErrnoException e) {
+            throw new RuntimeException("Could not set APPDATA", e);
+        }
         super.onCreate(savedInstanceState);
+        immersive();
+
         TouchOverlay overlay = new TouchOverlay(this);
         addContentView(overlay, new FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
         addContentView(overlay.createPanel(), new FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT,
                 Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL));
+    }
+
+    /**
+     * Full screen, under the system bars and the notch: the picture fills the screen, and the game's own
+     * aspect setting decides how wide it is (ultrawide without stretching, see the manifest).
+     */
+    private void immersive() {
+        getWindow().getDecorView().setSystemUiVisibility(
+                View.SYSTEM_UI_FLAG_LAYOUT_STABLE
+                        | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
+                        | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
+                        | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
+                        | View.SYSTEM_UI_FLAG_FULLSCREEN
+                        | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY);
+        WindowManager.LayoutParams params = getWindow().getAttributes();
+        params.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
+        getWindow().setAttributes(params);
+    }
+
+    @Override
+    public void onWindowFocusChanged(boolean hasFocus) {
+        super.onWindowFocusChanged(hasFocus);
+        if (hasFocus) {
+            immersive();
+        }
+    }
+
+    /** Back to the data picker (the touch overlay's "Game data" button). */
+    void chooseGameData() {
+        startActivity(new android.content.Intent(this, SetupActivity.class)
+                .putExtra(SetupActivity.EXTRA_CHANGE, true));
+        finish();
     }
 }

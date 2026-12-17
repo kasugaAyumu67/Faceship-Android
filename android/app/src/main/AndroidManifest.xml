@@ -12,10 +12,9 @@
         android:supportsRtl="false"
         android:theme="@android:style/Theme.NoTitleBar.Fullscreen">
 
-        <!-- SDLActivity runs SDL_main from libmain.so (the game) and loads libSDL3.so first. -->
+        <!-- The first screen: asks for the game's data (a .zip) once, then starts the game. -->
         <activity
-            android:name=".GameActivity"
-            android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|uiMode|density|keyboard|navigation"
+            android:name=".SetupActivity"
             android:exported="true"
             android:screenOrientation="sensorLandscape">
             <intent-filter>
@@ -23,5 +22,15 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+
+        <!-- SDLActivity runs SDL_main from libmain.so (the game) and loads libSDL3.so first.
+             maxAspectRatio: phones wider than 2.33:1 (ultrawide, 21:9 and taller) are not letterboxed by
+             Android; the game fills the screen and draws the picture at the aspect the player chose. -->
+        <activity
+            android:name=".GameActivity"
+            android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|uiMode|density|keyboard|navigation"
+            android:exported="false"
+            android:maxAspectRatio="4.0"
+            android:screenOrientation="sensorLandscape" />
     </application>
 </manifest>

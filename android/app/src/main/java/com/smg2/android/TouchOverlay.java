@@ -425,6 +425,11 @@ public class TouchOverlay extends View {
         box.addView(action("Fainter", v -> fade(-0.1f)));
         box.addView(action("Clearer", v -> fade(0.1f)));
         box.addView(action("Reset", v -> resetAll()));
+        box.addView(action("Game data", v -> {
+            if (getContext() instanceof GameActivity) {
+                ((GameActivity) getContext()).chooseGameData();
+            }
+        }));
         box.addView(action("Done", v -> setEditing(false)));
 
         panel = box;

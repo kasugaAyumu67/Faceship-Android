@@ -1960,6 +1960,8 @@ impl Gpu {
         // time the game goes to the background and back. A framed window is left to the driver:
         // asking there only makes presenting slower.
         let mut composed = vk::SurfaceFullScreenExclusiveInfoEXT::default().full_screen_exclusive(vk::FullScreenExclusiveEXT::DISALLOWED);
+        #[cfg(target_os = "android")]
+        eprintln!("swapchain: current_transform={:?} current_extent={:?} extent={:?}", caps.current_transform, caps.current_extent, extent);
         let mut info = vk::SwapchainCreateInfoKHR::default()
             .surface(self.surface)
             .min_image_count(count)

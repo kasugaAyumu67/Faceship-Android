@@ -1315,13 +1315,19 @@ pub struct GraphicsSettings {
 
 impl Default for GraphicsSettings {
     fn default() -> Self {
+        // A phone has far less power than the computers these are tuned for: lighter defaults there,
+        // the player raises them in the settings.
+        #[cfg(target_os = "android")]
+        let (framerate_cap, internal_scale, msaa, hd_textures, frame_interpolation) = (FramerateCap::Custom, 0.75, 1, false, false);
+        #[cfg(not(target_os = "android"))]
+        let (framerate_cap, internal_scale, msaa, hd_textures, frame_interpolation) = (FramerateCap::Uncapped, 1.0, 4, true, true);
         Self {
-            framerate_cap: FramerateCap::Uncapped,
-            framerate_custom: 144,
+            framerate_cap,
+            framerate_custom: if cfg!(target_os = "android") { 60 } else { 144 },
             vsync: Vsync::Off,
             internal_resolution: InternalResolution::Scale,
-            internal_scale: 1.0,
-            msaa: 4,
+            internal_scale,
+            msaa,
             sharpening: 0,
             console_line_blend: false,
             gpu: String::new(),
@@ -1331,11 +1337,11 @@ impl Default for GraphicsSettings {
             frame_generation: FrameGeneration::Off,
             anisotropy: 16,
             texture_filter: TextureFilter::Game,
-            hd_textures: true,
+            hd_textures,
             texture_pack: false,
             texture_pack_folder: None,
             dump_textures: false,
-            frame_interpolation: true,
+            frame_interpolation,
             performance_overlay: PerformanceOverlay::Off,
             path_tracing: false,
             path_tracing_bounces: 2,

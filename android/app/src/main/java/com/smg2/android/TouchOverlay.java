@@ -7,6 +7,7 @@ import android.graphics.BitmapFactory;
 import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.Paint;
+import android.graphics.Path;
 import android.graphics.RectF;
 import android.graphics.drawable.GradientDrawable;
 import android.util.SparseIntArray;
@@ -83,6 +84,7 @@ public class TouchOverlay extends View {
     private boolean lastHas;
 
     private final RectF tmp = new RectF();
+    private final Path circlePath = new Path();
     private final Paint bitmapPaint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
     private final Paint fillPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint ringPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -478,13 +480,28 @@ public class TouchOverlay extends View {
         boolean pressed = isPressed(c) || (c == WII && pointerMode);
         int a = Math.round(alpha[c] * 255f);
         if (bitmaps[c] != null) {
+            // + and - are round art with a square black background: cut them to their circle.
+            boolean round = c == PLUS_C || c == MINUS_C;
+            if (round) {
+                canvas.save();
+                circlePath.reset();
+                circlePath.addOval(r, Path.Direction.CW);
+                canvas.clipPath(circlePath);
+            }
             bitmapPaint.setAlpha(pressed ? 255 : a);
             canvas.drawBitmap(bitmaps[c], null, r, bitmapPaint);
+            if (round) {
+                canvas.restore();
+            }
         }
-        if (pressed) {
-            ringPaint.setColor(c == WII ? Color.YELLOW : Color.WHITE);
-            ringPaint.setAlpha(200);
-            canvas.drawRoundRect(r, dp(10), dp(10), ringPaint);
+        if (c == JOY && joyPointer != -1) {
+            // The knob follows the thumb inside the stick, so it is clear where the stick is pushed.
+            float travel = r.width() * 0.3f;
+            float kx = r.centerX() + joyX * travel;
+            float ky = r.centerY() - joyY * travel;
+            fillPaint.setColor(Color.WHITE);
+            fillPaint.setAlpha(Math.round(a * 0.85f));
+            canvas.drawCircle(kx, ky, r.width() * 0.16f, fillPaint);
         }
         if (editing) {
             if (c == selected) {

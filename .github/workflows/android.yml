@@ -9,10 +9,9 @@
 #   - DATA.zip.part-aa, DATA.zip.part-ab, ... si pasa de 2 GB (se unen aquí).
 # Se verifica el SHA-256 de sys/main.dol contra la variable SMG2_MAIN_DOL_SHA256.
 #
-# ESTADO: el paso de Android (cargo-ndk + APK) está pendiente del port. Este workflow solo
-# descarga, verifica y recompila el código para el host; NO produce APK todavía.
+# Produce el APK de Super Mario Galaxy 2 (arm64) a partir de tu DATA, y lo sube como artefacto.
 
-name: Android APK (pendiente del port)
+name: Android APK (Super Mario Galaxy 2)
 
 on:
   workflow_dispatch:
@@ -102,8 +101,8 @@ jobs:
             -DANDROID_ABI=arm64-v8a -DANDROID_PLATFORM=android-29 \
             -DCMAKE_BUILD_TYPE=Release -DSDL_SHARED=ON -DSDL_STATIC=OFF -DSDL_TEST_LIBRARY=OFF
           cmake --build sdl-build
-          mkdir -p "$GITHUB_WORKSPACE/android/jniLibs/arm64-v8a"
-          cp sdl-build/libSDL3.so "$GITHUB_WORKSPACE/android/jniLibs/arm64-v8a/"
+          mkdir -p "$GITHUB_WORKSPACE/android/app/src/main/jniLibs/arm64-v8a"
+          cp sdl-build/libSDL3.so "$GITHUB_WORKSPACE/android/app/src/main/jniLibs/arm64-v8a/"
 
       - name: Comprobar el juego para Android (cargo ndk check)
         run: |
@@ -111,7 +110,43 @@ jobs:
           cd game
           cargo ndk -t arm64-v8a check --release -p sb4-game --lib
 
-      - name: "Build Android (pendiente, APK)"
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Compilar el juego como libmain.so (cargo ndk build)
         run: |
-          echo "::error::Falta el empaquetado en APK (Gradle + SDLActivity + libmain.so). El check de Rust y la compilación de SDL3 ya pasan."
-          exit 1
+          set -e
+          cd game
+          JNI="$GITHUB_WORKSPACE/android/app/src/main/jniLibs"
+          cargo ndk -t arm64-v8a -o "$JNI" build --release -p sb4-game --lib
+          # SDLActivity carga "main" (libmain.so); cargo genera el nombre de la biblioteca del crate.
+          mv "$JNI/arm64-v8a/libsb4_game.so" "$JNI/arm64-v8a/libmain.so"
+          ls -la "$JNI/arm64-v8a"
+
+      - name: Copiar los fuentes Java de SDL (org.libsdl.app)
+        env:
+          SDL_VERSION: "3.4.4"
+        run: |
+          set -e
+          SRC="$RUNNER_TEMP/SDL-release-${SDL_VERSION}/android-project/app/src/main/java/org/libsdl/app"
+          [ -d "$SRC" ] || { echo "::error::No encuentro SDLActivity en el tarball de SDL."; exit 1; }
+          mkdir -p "$GITHUB_WORKSPACE/android/app/src/main/java/org/libsdl"
+          cp -r "$SRC" "$GITHUB_WORKSPACE/android/app/src/main/java/org/libsdl/"
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.9"
+          cache-disabled: true
+
+      - name: Construir el APK
+        run: |
+          set -e
+          cd android
+          gradle :app:assembleRelease --no-daemon --stacktrace
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: super-mario-galaxy-2-apk
+          path: android/app/build/outputs/apk/release/*.apk

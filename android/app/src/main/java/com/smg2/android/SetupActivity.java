@@ -68,6 +68,13 @@ public class SetupActivity extends Activity {
         choose.setOnClickListener(v -> pick());
         box.addView(choose);
 
+        // Always available: the last run's log, so it can be shared even when the run ended well
+        // (before this, the log only showed up after a run that did not end on purpose).
+        Button shareLog = new Button(this);
+        shareLog.setText("Share last log");
+        shareLog.setOnClickListener(v -> shareLastLog());
+        box.addView(shareLog);
+
         ScrollView scroll = new ScrollView(this);
         scroll.addView(box);
         setContentView(scroll);
@@ -189,6 +196,28 @@ public class SetupActivity extends Activity {
             // Some providers cannot say; the progress then just shows the text.
         }
         return 0L;
+    }
+
+    // The last run's log (the one before this run, since this screen comes before the game starts).
+    private void shareLastLog() {
+        java.io.File last = RunLog.last(this);
+        String text;
+        try {
+            text = last.isFile()
+                    ? new String(java.nio.file.Files.readAllBytes(last.toPath()), java.nio.charset.StandardCharsets.UTF_8)
+                    : null;
+        } catch (IOException e) {
+            text = null;
+        }
+        if (text == null || text.trim().isEmpty()) {
+            android.widget.Toast.makeText(this, "There is no log yet: play a run first.", android.widget.Toast.LENGTH_LONG).show();
+            return;
+        }
+        Intent send = new Intent(Intent.ACTION_SEND);
+        send.setType("text/plain");
+        send.putExtra(Intent.EXTRA_SUBJECT, "Super Mario Galaxy 2 log");
+        send.putExtra(Intent.EXTRA_TEXT, RunLog.limit(text));
+        startActivity(Intent.createChooser(send, "Share log"));
     }
 
     private void startGame() {

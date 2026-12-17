@@ -675,10 +675,13 @@ pub(crate) enum NativeWindow {
     #[cfg(target_os = "macos")]
     Metal { layer: *mut c_void },
     /// An X11 window on an Xlib connection (`Display*`).
-    #[cfg(not(any(windows, target_os = "macos")))]
+    #[cfg(not(any(windows, target_os = "macos", target_os = "android")))]
     Xlib { display: usize, window: u64 },
+    /// An Android window (`ANativeWindow*`), the native window SDL has for its window on Android.
+    #[cfg(target_os = "android")]
+    Android { window: usize },
     /// A Wayland surface (`wl_surface*`) on its connection (`wl_display*`).
-    #[cfg(not(any(windows, target_os = "macos")))]
+    #[cfg(not(any(windows, target_os = "macos", target_os = "android")))]
     Wayland { display: usize, surface: usize },
 }
 
@@ -695,10 +698,12 @@ impl NativeWindow {
             NativeWindow::Win32 { .. } => ash::khr::win32_surface::NAME,
             #[cfg(target_os = "macos")]
             NativeWindow::Metal { .. } => ash::ext::metal_surface::NAME,
-            #[cfg(not(any(windows, target_os = "macos")))]
+            #[cfg(not(any(windows, target_os = "macos", target_os = "android")))]
             NativeWindow::Xlib { .. } => ash::khr::xlib_surface::NAME,
-            #[cfg(not(any(windows, target_os = "macos")))]
+            #[cfg(not(any(windows, target_os = "macos", target_os = "android")))]
             NativeWindow::Wayland { .. } => ash::khr::wayland_surface::NAME,
+            #[cfg(target_os = "android")]
+            NativeWindow::Android { .. } => ash::khr::android_surface::NAME,
         }
     }
 
@@ -715,15 +720,20 @@ impl NativeWindow {
                 let info = vk::MetalSurfaceCreateInfoEXT::default().layer(layer.cast_const());
                 unsafe { ash::ext::metal_surface::Instance::new(entry, instance).create_metal_surface(&info, None) }
             }
-            #[cfg(not(any(windows, target_os = "macos")))]
+            #[cfg(not(any(windows, target_os = "macos", target_os = "android")))]
             NativeWindow::Xlib { display, window } => {
                 let info = vk::XlibSurfaceCreateInfoKHR::default().dpy(display as *mut vk::Display).window(window as vk::Window);
                 unsafe { ash::khr::xlib_surface::Instance::new(entry, instance).create_xlib_surface(&info, None) }
             }
-            #[cfg(not(any(windows, target_os = "macos")))]
+            #[cfg(not(any(windows, target_os = "macos", target_os = "android")))]
             NativeWindow::Wayland { display, surface } => {
                 let info = vk::WaylandSurfaceCreateInfoKHR::default().display(display as *mut vk::wl_display).surface(surface as *mut vk::wl_surface);
                 unsafe { ash::khr::wayland_surface::Instance::new(entry, instance).create_wayland_surface(&info, None) }
+            }
+            #[cfg(target_os = "android")]
+            NativeWindow::Android { window } => {
+                let info = vk::AndroidSurfaceCreateInfoKHR::default().window(window as *mut vk::ANativeWindow);
+                unsafe { ash::khr::android_surface::Instance::new(entry, instance).create_android_surface(&info, None) }
             }
         };
         made.map_err(vk_err("create window surface"))

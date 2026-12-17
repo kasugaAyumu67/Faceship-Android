@@ -451,16 +451,28 @@ fn surface_of(window: SdlWindow) -> Result<NativeWindow, String> {
     let api = api();
     let props = unsafe { (api.get_window_properties)(window) };
     let pointer = |name: &std::ffi::CStr| unsafe { (api.get_pointer_property)(props, name.as_ptr(), std::ptr::null_mut()) };
-    let (display, surface) = (pointer(c"SDL.window.wayland.display"), pointer(c"SDL.window.wayland.surface"));
-    if !display.is_null() && !surface.is_null() {
-        return Ok(NativeWindow::Wayland { display: display as usize, surface: surface as usize });
+    #[cfg(target_os = "android")]
+    {
+        // On Android the window is an ANativeWindow (SDL's own surface, drawn on by Vulkan).
+        let native = pointer(c"SDL.window.android.window");
+        if !native.is_null() {
+            return Ok(NativeWindow::Android { window: native as usize });
+        }
+        return Err("SDL's window is not an Android one: Vulkan cannot draw on it".into());
     }
-    let display = pointer(c"SDL.window.x11.display");
-    let window = unsafe { (api.get_number_property)(props, c"SDL.window.x11.window".as_ptr(), 0) };
-    if !display.is_null() && window != 0 {
-        return Ok(NativeWindow::Xlib { display: display as usize, window: window as u64 });
+    #[cfg(not(target_os = "android"))]
+    {
+        let (display, surface) = (pointer(c"SDL.window.wayland.display"), pointer(c"SDL.window.wayland.surface"));
+        if !display.is_null() && !surface.is_null() {
+            return Ok(NativeWindow::Wayland { display: display as usize, surface: surface as usize });
+        }
+        let display = pointer(c"SDL.window.x11.display");
+        let window = unsafe { (api.get_number_property)(props, c"SDL.window.x11.window".as_ptr(), 0) };
+        if !display.is_null() && window != 0 {
+            return Ok(NativeWindow::Xlib { display: display as usize, window: window as u64 });
+        }
+        Err("SDL's window is neither a Wayland nor an X11 one: Vulkan cannot draw on it".into())
     }
-    Err("SDL's window is neither a Wayland nor an X11 one: Vulkan cannot draw on it".into())
 }
 
 /// Opens the window (framed, borderless or fullscreen, on the monitor the settings choose), starts

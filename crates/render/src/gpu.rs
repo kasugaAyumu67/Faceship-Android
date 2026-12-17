@@ -1322,7 +1322,7 @@ impl Gpu {
             eprintln!("[render] the Khronos validation layer is not installed: going on without it");
             validation = false;
         }
-        let layers: Vec<*const i8> = if validation { vec![validation_layer.as_ptr()] } else { vec![] };
+        let layers: Vec<*const std::ffi::c_char> = if validation { vec![validation_layer.as_ptr()] } else { vec![] };
         // MoltenVK compiles its shaders for Metal with fast math, which the shaders' exact
         // rounding (NoContraction) cannot have: it is turned off, unless the player has set it.
         let fast_math_off: vk::Bool32 = vk::FALSE;

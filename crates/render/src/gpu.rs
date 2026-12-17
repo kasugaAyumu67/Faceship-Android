@@ -1962,6 +1962,21 @@ impl Gpu {
         let mut composed = vk::SurfaceFullScreenExclusiveInfoEXT::default().full_screen_exclusive(vk::FullScreenExclusiveEXT::DISALLOWED);
         #[cfg(target_os = "android")]
         eprintln!("swapchain: current_transform={:?} current_extent={:?} extent={:?}", caps.current_transform, caps.current_extent, extent);
+        // Android: the surface reports the display's rotation as `current_transform` (90 or 270 degrees
+        // when the phone is held landscape with a portrait-natural panel). Passing that back as the
+        // swapchain's pre-transform tells the compositor the picture is already turned, so it leaves
+        // it alone, and the game's landscape picture comes out turned on its side. IDENTITY makes
+        // the compositor do the turn itself, which is the one a plain landscape picture needs.
+        #[cfg(target_os = "android")]
+        let pre_transform = if caps.supported_transforms.contains(vk::SurfaceTransformFlagsKHR::IDENTITY) {
+            vk::SurfaceTransformFlagsKHR::IDENTITY
+        } else {
+            caps.current_transform
+        };
+        #[cfg(target_os = "android")]
+        eprintln!("swapchain: pre_transform={:?} (current {:?}, supported {:?})", pre_transform, caps.current_transform, caps.supported_transforms);
+        #[cfg(not(target_os = "android"))]
+        let pre_transform = caps.current_transform;
         let mut info = vk::SwapchainCreateInfoKHR::default()
             .surface(self.surface)
             .min_image_count(count)
@@ -1971,7 +1986,7 @@ impl Gpu {
             .image_array_layers(1)
             .image_usage(vk::ImageUsageFlags::TRANSFER_DST | vk::ImageUsageFlags::COLOR_ATTACHMENT | read)
             .image_sharing_mode(vk::SharingMode::EXCLUSIVE)
-            .pre_transform(caps.current_transform)
+            .pre_transform(pre_transform)
             .composite_alpha(vk::CompositeAlphaFlagsKHR::OPAQUE)
             .present_mode(mode)
             .clipped(true)

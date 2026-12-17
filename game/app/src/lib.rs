@@ -651,8 +651,15 @@ fn find_nand(given: Option<PathBuf>) -> PathBuf {
     let in_bundle = std::env::current_exe().ok().filter(|exe| sb4_settings::app_bundle(exe).is_some()).map(|_| sb4_settings::Settings::bundle_nand_dir());
     #[cfg(not(target_os = "macos"))]
     let in_bundle = None;
+    // Android: the program is the system's app_process, so the folders beside it are read-only and not
+    // the app's. The app keeps its saves in its own folder, next to the settings.
+    #[cfg(target_os = "android")]
+    let in_app = Some(sb4_settings::Settings::default_dir().join("nand"));
+    #[cfg(not(target_os = "android"))]
+    let in_app = None;
     given
         .or(in_bundle)
+        .or(in_app)
         .or_else(|| checkout_game_dir().map(|game| game.join("nand")))
         .or_else(|| Some(std::env::current_exe().ok()?.parent()?.join("nand")))
         .unwrap_or_else(|| PathBuf::from("nand"))

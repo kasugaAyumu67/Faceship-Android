@@ -3,6 +3,15 @@ name = "sb4-game"
 version = "1.0.0"
 edition = "2024"
 
+[lib]
+name = "sb4_game"
+path = "src/lib.rs"
+crate-type = ["rlib", "cdylib"]
+
+[[bin]]
+name = "sb4-game"
+path = "src/main.rs"
+
 [dependencies]
 sb4-code = { path = "../code/table" }
 sb4-runtime = { path = "../../crates/runtime" }

@@ -84,7 +84,34 @@ jobs:
           target/release/sb4 recompile extracted
           test -d game/code || { echo "::error::sb4 recompile no generó game/code."; exit 1; }
 
-      - name: Build Android (pendiente)
+      - name: Instalar cargo-ndk
+        run: cargo install cargo-ndk --locked
+
+      - name: Compilar SDL3 para Android (libSDL3.so)
+        env:
+          SDL_VERSION: "3.4.4"
         run: |
-          echo "::error::El build de Android aún no está implementado. Falta el crate de plataforma Android, cargo-ndk y el empaquetado en APK."
+          set -e
+          NDK="$ANDROID_NDK_LATEST_HOME"
+          [ -d "$NDK" ] || { echo "::error::No encuentro el NDK en ANDROID_NDK_LATEST_HOME."; exit 1; }
+          cd "$RUNNER_TEMP"
+          curl -fL --retry 3 -o sdl.tar.gz "https://github.com/libsdl-org/SDL/archive/refs/tags/release-${SDL_VERSION}.tar.gz"
+          tar -xzf sdl.tar.gz
+          cmake -S "SDL-release-${SDL_VERSION}" -B sdl-build -G Ninja \
+            -DCMAKE_TOOLCHAIN_FILE="$NDK/build/cmake/android.toolchain.cmake" \
+            -DANDROID_ABI=arm64-v8a -DANDROID_PLATFORM=android-29 \
+            -DCMAKE_BUILD_TYPE=Release -DSDL_SHARED=ON -DSDL_STATIC=OFF -DSDL_TEST_LIBRARY=OFF
+          cmake --build sdl-build
+          mkdir -p "$GITHUB_WORKSPACE/android/jniLibs/arm64-v8a"
+          cp sdl-build/libSDL3.so "$GITHUB_WORKSPACE/android/jniLibs/arm64-v8a/"
+
+      - name: Comprobar el juego para Android (cargo ndk check)
+        run: |
+          set -e
+          cd game
+          cargo ndk -t arm64-v8a check --release -p sb4-game --lib
+
+      - name: "Build Android (pendiente, APK)"
+        run: |
+          echo "::error::Falta el empaquetado en APK (Gradle + SDLActivity + libmain.so). El check de Rust y la compilación de SDL3 ya pasan."
           exit 1

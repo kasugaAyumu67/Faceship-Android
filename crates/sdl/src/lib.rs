@@ -16,7 +16,12 @@ mod unix {
     use std::sync::{Mutex, OnceLock};
 
     /// The library's name on Linux, as SDL's own build gives it.
+    #[cfg(not(target_os = "android"))]
     pub const LIBRARY: &str = "libSDL3.so.0";
+    /// On Android the app's activity (SDLActivity) loads `libSDL3.so` before the game runs, so it is
+    /// found already in the process.
+    #[cfg(target_os = "android")]
+    pub const LIBRARY: &str = "libSDL3.so";
     /// The oldest SDL whose functions are declared by the program: 3.2.0, as `SDL_GetVersion`
     /// packs it.
     pub const OLDEST: c_int = 3_002_000;

@@ -6,7 +6,7 @@ resolver = "3"
 members = ["app", "code/*"]
 
 [profile.release]
-opt-level = 2
+opt-level = 3
 debug = false
 incremental = false
 

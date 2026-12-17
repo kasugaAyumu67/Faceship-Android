@@ -153,8 +153,8 @@ jobs:
           unzip -l "$APK" | grep -E 'lib/arm64-v8a/(libmain|libSDL3)\.so|classes\.dex|AndroidManifest' || { echo "::error::El APK no trae las librerías esperadas."; exit 1; }
           rm -rf /tmp/apkx && mkdir /tmp/apkx && unzip -q "$APK" 'lib/arm64-v8a/*' -d /tmp/apkx
           NM="$ANDROID_NDK_LATEST_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-nm"
-          "$NM" -D --defined-only /tmp/apkx/lib/arm64-v8a/libmain.so | grep -q ' T SDL_main$' || { echo "::error::libmain.so no exporta SDL_main."; exit 1; }
-          "$NM" -D --defined-only /tmp/apkx/lib/arm64-v8a/libSDL3.so | grep -q ' T SDL_Init$' || { echo "::error::libSDL3.so no exporta SDL_Init."; exit 1; }
+          "$NM" -D --defined-only /tmp/apkx/lib/arm64-v8a/libmain.so | grep -E ' T SDL_main(@.*)?$' >/dev/null || { echo "::error::libmain.so no exporta SDL_main."; exit 1; }
+          "$NM" -D --defined-only /tmp/apkx/lib/arm64-v8a/libSDL3.so | tee /tmp/sdl-syms.txt | grep -E ' T SDL_Init(@.*)?$' >/dev/null || { echo "::error::libSDL3.so no exporta SDL_Init. Símbolos SDL encontrados:"; grep -c SDL /tmp/sdl-syms.txt; exit 1; }
           echo "APK verificado: $(basename "$APK")"
 
       - uses: actions/upload-artifact@v4

@@ -21,8 +21,8 @@ import android.widget.TextView;
  * state to the runtime (sb4_input::touch). Positions are fractions of the screen, so they keep
  * their place on any screen, ultrawide included. The player can move, resize and fade each control.
  *
- * Touches on empty screen: with the Pointer button off, a drag moves the camera (left, right, up and
- * down, from where the finger went down); with it on, the finger points the Wii Remote.
+ * A finger on empty screen always points the Wii Remote (no button to turn it on). The camera pad
+ * turns the camera: pushed left, right, up or down. Both work at any time, as in GalaxyMobile.
  */
 public class TouchOverlay extends View {
 
@@ -31,19 +31,21 @@ public class TouchOverlay extends View {
             LEFT = 1 << 9, RIGHT = 1 << 10, Z = 1 << 11, C = 1 << 12;
 
     private static final int JOY = 0, BTN_A = 1, BTN_B = 2, BTN_C = 3, BTN_Z = 4, PLUS_C = 5,
-            MINUS_C = 6, SHAKE_C = 7, WII = 8, COUNT = 9;
-    private static final String[] IDS = {"joy", "a", "b", "c", "z", "plus", "minus", "shake", "wii"};
-    private static final String[] LABELS = {"Stick", "A", "B", "C", "Z", "+", "-", "Shake", "Pointer"};
+            MINUS_C = 6, SHAKE_C = 7, CAM = 8, COUNT = 9;
+    private static final String[] IDS = {"joy", "a", "b", "c", "z", "plus", "minus", "shake", "cam"};
+    private static final String[] LABELS = {"Stick", "A", "B", "C", "Z", "+", "-", "Shake", "Camera"};
     // Defaults as fractions of the screen (center x, center y). The first four are the mockup's layout.
-    private static final float[] DEF_X = {0.125f, 0.865f, 0.82f, 0.72f, 0.88f, 0.94f, 0.84f, 0.60f, 0.80f};
-    private static final float[] DEF_Y = {0.76f, 0.80f, 0.61f, 0.62f, 0.65f, 0.12f, 0.12f, 0.86f, 0.77f};
+    private static final float[] DEF_X = {0.125f, 0.865f, 0.82f, 0.72f, 0.88f, 0.94f, 0.84f, 0.60f, 0.40f};
+    private static final float[] DEF_Y = {0.76f, 0.80f, 0.61f, 0.62f, 0.65f, 0.12f, 0.12f, 0.86f, 0.78f};
     // Size as a fraction of the shorter screen side, at scale 1.
-    private static final float[] BASE = {0.32f, 0.19f, 0.15f, 0.15f, 0.14f, 0.10f, 0.10f, 0.24f, 0.13f};
+    private static final float[] BASE = {0.32f, 0.19f, 0.15f, 0.15f, 0.14f, 0.10f, 0.10f, 0.24f, 0.20f};
+    // The camera pad has no picture: it is drawn (see drawCamPad).
     private static final int[] RES = {
             R.drawable.joystick, R.drawable.btn_a, R.drawable.btn_b, R.drawable.btn_c, R.drawable.btn_z,
-            R.drawable.btn_plus, R.drawable.btn_minus, R.drawable.btn_shake, R.drawable.btn_wii};
+            R.drawable.btn_plus, R.drawable.btn_minus, R.drawable.btn_shake, 0};
 
-    private static final float CAMERA_DEAD_DP = 14f;
+    // How far the finger must go from the camera pad's center, as a share of its width, to turn the camera.
+    private static final float CAMERA_DEAD = 0.2f;
     private static final float STICK_DEAD = 0.15f;
 
     private final SharedPreferences prefs;
@@ -60,15 +62,16 @@ public class TouchOverlay extends View {
     private int joyPointer = -1;
     private float joyX, joyY;
 
-    // The finger moving the camera (Pointer button off), and where it went down.
-    private int cameraPointer = -1;
-    private float anchorX, anchorY;
+    // The finger on the camera pad, and the directions it is pushed toward (LEFT, RIGHT, UP, DOWN bits).
+    private int camPointer = -1;
     private int cameraBits;
 
-    // The Pointer button: when on, the finger on empty screen points the Wii Remote.
-    private boolean pointerMode;
+    // The finger on empty screen points the Wii Remote. It stays where it was when the finger lifts,
+    // once it has been put on the screen (pointerValid).
     private int pointerPointer = -1;
     private float pointerX, pointerY;
+    private boolean pointerValid;
+    private final Path arrowPath = new Path();
 
     private boolean editing;
     private int dragControl = -1;
@@ -96,7 +99,7 @@ public class TouchOverlay extends View {
         density = context.getResources().getDisplayMetrics().density;
         prefs = context.getSharedPreferences("touch_layout", Context.MODE_PRIVATE);
         for (int c = 0; c < COUNT; c++) {
-            bitmaps[c] = BitmapFactory.decodeResource(context.getResources(), RES[c]);
+            bitmaps[c] = RES[c] == 0 ? null : BitmapFactory.decodeResource(context.getResources(), RES[c]);
             aspect[c] = bitmaps[c] == null ? 1f : bitmaps[c].getHeight() / (float) bitmaps[c].getWidth();
         }
         loadAll();
@@ -237,27 +240,22 @@ public class TouchOverlay extends View {
             return;
         }
         int c = hit(x, y);
-        if (c == WII) {
-            // The Pointer button is a switch: one tap turns it on or off.
-            pointerMode = !pointerMode;
-            if (!pointerMode) {
-                pointerPointer = -1;
-            }
-        } else if (c == JOY) {
+        if (c == JOY) {
             joyPointer = id;
             pointerControl.put(id, JOY);
             updateJoy(x, y);
+        } else if (c == CAM) {
+            camPointer = id;
+            pointerControl.put(id, CAM);
+            updateCamPad(x, y);
         } else if (c >= 0) {
             pointerControl.put(id, c);
-        } else if (pointerMode) {
+        } else {
+            // Empty screen: the finger points the Wii Remote, at any time.
             pointerPointer = id;
             pointerX = x;
             pointerY = y;
-        } else {
-            cameraPointer = id;
-            anchorX = x;
-            anchorY = y;
-            updateCamera(x, y);
+            pointerValid = true;
         }
         sendState();
         invalidate();
@@ -281,8 +279,8 @@ public class TouchOverlay extends View {
             pointerX = x;
             pointerY = y;
         }
-        if (id == cameraPointer) {
-            updateCamera(x, y);
+        if (id == camPointer) {
+            updateCamPad(x, y);
         }
         sendState();
         invalidate();
@@ -306,8 +304,8 @@ public class TouchOverlay extends View {
         if (id == pointerPointer) {
             pointerPointer = -1;
         }
-        if (id == cameraPointer) {
-            cameraPointer = -1;
+        if (id == camPointer) {
+            camPointer = -1;
             cameraBits = 0;
         }
         sendState();
@@ -333,11 +331,12 @@ public class TouchOverlay extends View {
         joyY = -dy;
     }
 
-    // The camera follows the drag from where the finger went down: the directions it is pushed toward.
-    private void updateCamera(float x, float y) {
-        float dead = dp(CAMERA_DEAD_DP);
-        float dx = x - anchorX;
-        float dy = y - anchorY;
+    // The camera pad: the directions the finger is pushed toward, from its center.
+    private void updateCamPad(float x, float y) {
+        RectF r = rectOf(CAM, tmp);
+        float dead = r.width() * CAMERA_DEAD;
+        float dx = x - r.centerX();
+        float dy = y - r.centerY();
         int bits = 0;
         if (dx < -dead) bits |= LEFT;
         if (dx > dead) bits |= RIGHT;
@@ -351,7 +350,7 @@ public class TouchOverlay extends View {
         joyPointer = -1;
         joyX = 0f;
         joyY = 0f;
-        cameraPointer = -1;
+        camPointer = -1;
         cameraBits = 0;
         pointerPointer = -1;
         sendState();
@@ -377,7 +376,7 @@ public class TouchOverlay extends View {
                 default: break;
             }
         }
-        boolean has = pointerMode && pointerPointer != -1;
+        boolean has = pointerValid;
         float px = has ? pointerX / getWidth() : 0f;
         float py = has ? pointerY / getHeight() : 0f;
         if (buttons == lastButtons && shake == lastShake && joyX == lastSx && joyY == lastSy
@@ -477,9 +476,11 @@ public class TouchOverlay extends View {
 
     private void drawControl(Canvas canvas, int c) {
         RectF r = rectOf(c, new RectF());
-        boolean pressed = isPressed(c) || (c == WII && pointerMode);
+        boolean pressed = isPressed(c);
         int a = Math.round(alpha[c] * 255f);
-        if (bitmaps[c] != null) {
+        if (c == CAM) {
+            drawCamPad(canvas, r, a);
+        } else if (bitmaps[c] != null) {
             // + and - are round art with a square black background: cut them to their circle.
             boolean round = c == PLUS_C || c == MINUS_C;
             if (round) {
@@ -514,12 +515,41 @@ public class TouchOverlay extends View {
         }
     }
 
+    // A round pad with four arrows; the arrow of each direction the camera is turned toward lights up.
+    private void drawCamPad(Canvas canvas, RectF r, int a) {
+        float cx = r.centerX(), cy = r.centerY(), rad = r.width() / 2f;
+        fillPaint.setColor(Color.BLACK);
+        fillPaint.setAlpha(Math.round(a * 0.35f));
+        canvas.drawCircle(cx, cy, rad, fillPaint);
+        ringPaint.setColor(Color.WHITE);
+        ringPaint.setAlpha(a);
+        canvas.drawCircle(cx, cy, rad - dp(1), ringPaint);
+        drawArrow(canvas, cx, cy, rad, -Math.PI / 2, (cameraBits & UP) != 0, a);
+        drawArrow(canvas, cx, cy, rad, Math.PI / 2, (cameraBits & DOWN) != 0, a);
+        drawArrow(canvas, cx, cy, rad, Math.PI, (cameraBits & LEFT) != 0, a);
+        drawArrow(canvas, cx, cy, rad, 0, (cameraBits & RIGHT) != 0, a);
+    }
+
+    private void drawArrow(Canvas canvas, float cx, float cy, float rad, double angle, boolean lit, int a) {
+        float tip = rad * 0.82f, base = rad * 0.5f, half = rad * 0.16f;
+        double c = Math.cos(angle), s = Math.sin(angle);
+        arrowPath.reset();
+        arrowPath.moveTo(cx + (float) (tip * c), cy + (float) (tip * s));
+        arrowPath.lineTo(cx + (float) (base * c - half * s), cy + (float) (base * s + half * c));
+        arrowPath.lineTo(cx + (float) (base * c + half * s), cy + (float) (base * s - half * c));
+        arrowPath.close();
+        fillPaint.setColor(Color.WHITE);
+        fillPaint.setAlpha(lit ? 255 : Math.round(a * 0.7f));
+        canvas.drawPath(arrowPath, fillPaint);
+    }
+
     private void drawPointer(Canvas canvas) {
-        if (!pointerMode || pointerPointer == -1) {
+        if (!pointerValid) {
             return;
         }
+        // Bright while the finger is on the screen, faint where it was left.
         fillPaint.setColor(Color.YELLOW);
-        fillPaint.setAlpha(230);
+        fillPaint.setAlpha(pointerPointer != -1 ? 230 : 110);
         canvas.drawCircle(pointerX, pointerY, dp(8), fillPaint);
     }
 

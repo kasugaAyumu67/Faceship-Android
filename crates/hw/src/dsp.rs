@@ -252,7 +252,9 @@ impl Dsp {
             self.missed += 1;
         } else if self.missed > 0 {
             let ms = u64::from(self.missed) * u64::from(blocks) * 8 * 1000 / u64::from(rate.max(1));
-            eprintln!("[audio] the game queued no sound for {} buffers in a row ({ms} ms): silence in their place", self.missed);
+            if crate::sound_gaps_reported() {
+                eprintln!("[audio] the game queued no sound for {} buffers in a row ({ms} ms): silence in their place", self.missed);
+            }
             self.missed = 0;
         }
         (address, blocks, queued)

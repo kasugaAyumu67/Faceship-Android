@@ -457,3 +457,16 @@ pub fn run_main_thread(entry: u32) {
     sched::adopt_main_thread(&cpu);
     cpu.call_indirect(entry);
 }
+
+/// Whether the sound the game leaves out is reported in the log. Not during its start: that is
+/// silent by design (the program runs it fast, with no sound), so the reports would only bury
+/// what matters. The program turns them on once the start is over.
+static SOUND_GAPS_REPORTED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+pub fn report_sound_gaps(on: bool) {
+    SOUND_GAPS_REPORTED.store(on, std::sync::atomic::Ordering::Relaxed);
+}
+
+pub(crate) fn sound_gaps_reported() -> bool {
+    SOUND_GAPS_REPORTED.load(std::sync::atomic::Ordering::Relaxed)
+}

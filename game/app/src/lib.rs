@@ -1285,6 +1285,8 @@ impl Late {
             return false;
         }
         sb4_render::boot_fast(false);
+        // The start is over: from here a gap in the game's sound is worth a line in the log.
+        sb4_hw::report_sound_gaps(true);
         if !self.ready.load(Ordering::Acquire) {
             self.holding.store(true, Ordering::Release);
             sb4_hw::set_held(true);

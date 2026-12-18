@@ -16,7 +16,7 @@ import java.util.Date;
 import java.util.Locale;
 
 /**
- * A log of each run, kept in the app's own folder so it can be read without adb. Everything the game
+ * A log of each run, kept in the app's data folder on the phone (Android/data/com.smg2.android/files/logs). Everything the game
  * prints (stdout and stderr, Rust panics included) goes to last.log, and so does any uncaught Java
  * exception. When the game ends normally, the last line says so; when the previous run's log does not
  * end that way, SetupActivity shows it, with the game's crash reports, to be shared.
@@ -33,8 +33,15 @@ final class RunLog {
     private RunLog() {
     }
 
+    /**
+     * Android/data/com.smg2.android/files/logs: the app's own folder on the phone's storage, which the
+     * file manager can open (the private files folder cannot be reached without a debuggable build).
+     * Falls back to the private folder when there is no external storage.
+     */
     static File folder(Context context) {
-        return new File(context.getFilesDir(), "logs");
+        File external = context.getExternalFilesDir(null);
+        File base = external != null ? external : context.getFilesDir();
+        return new File(base, "logs");
     }
 
     static File last(Context context) {

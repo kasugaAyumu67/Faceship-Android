@@ -558,7 +558,7 @@ impl Menu {
     /// focus and the player's choice for the background now ask. `picture`: a frame of the
     /// game is there to draw the menu over; until one is, the menu does not hold the game
     /// (it could not be seen, and nothing would ever come to show it on).
-    fn settle(&mut self, picture: bool) {
+    fn settle(&mut self, picture: bool, renderer: &mut Renderer) {
         // (A game started only for the HDR calibration goes on under it: its picture is what
         // the calibration is seen on.)
         self.hold.menu = (self.menu.is_open() && picture && !self.only_calibration) || self.leaving;
@@ -577,7 +577,7 @@ impl Menu {
             match (held.still, self.still_since.take()) {
                 (true, since) => {
                     // Nothing is drawn while the game holds still: keep the pipelines made so far.
-                    self.renderer.save_cache_on_hold();
+                    renderer.save_cache_on_hold();
                     self.still_since = since.or_else(|| Some(Instant::now()));
                     eprintln!("[hold] the game holds still ({})", if self.hold.menu { "the settings menu is open" } else { "its window is in the background" });
                 }
@@ -707,7 +707,7 @@ impl Menu {
         // The game hears nothing while it is open, and holds still.
         sb4_input::menu_open(self.menu.is_open() || self.quiet);
         MENU_SHOWN.with(|m| m.set(self.menu.is_open()));
-        self.settle(picture);
+        self.settle(picture, renderer);
         self.fast_forward(now, pace);
     }
 

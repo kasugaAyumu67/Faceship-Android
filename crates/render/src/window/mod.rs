@@ -576,6 +576,8 @@ impl Menu {
             sb4_runtime::clock::set_held(held.still);
             match (held.still, self.still_since.take()) {
                 (true, since) => {
+                    // Nothing is drawn while the game holds still: keep the pipelines made so far.
+                    self.renderer.save_cache_on_hold();
                     self.still_since = since.or_else(|| Some(Instant::now()));
                     eprintln!("[hold] the game holds still ({})", if self.hold.menu { "the settings menu is open" } else { "its window is in the background" });
                 }

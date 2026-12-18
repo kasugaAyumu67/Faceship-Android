@@ -2297,6 +2297,8 @@ fn sample_count(wanted: u8, limits: &vk::PhysicalDeviceLimits) -> vk::SampleCoun
 /// works too, but holds the picture up for a moment (a third of a second) the first time.
 #[rustfmt::skip]
 const KINDS: &[(u32, bool, Topology, bool, bool)] = &[
+    // Made 1.2 s on the drawing thread in a log (blend 65977, no alpha): it is listed so it is made at the start.
+    (0x101F9, false, Topology::Triangles, false, false),
     (0x000, false, Topology::Triangles, true, false),
     (0x008, false, Topology::Triangles, false, false),
     (0x008, false, Topology::Triangles, false, true),
@@ -3824,10 +3826,33 @@ impl Renderer {
     fn save_when_idle(&mut self) {
         // Reading a cache of 100 MB or more takes a fifth of a second: not often, lest it be felt.
         const EVERY: Duration = Duration::from_secs(60);
-        if self.cache_path.is_none() || self.pipelines.len() == self.saved_pipelines || self.last_save.elapsed() < EVERY {
+        if self.last_save.elapsed() < EVERY {
             return;
         }
-        let Some(compiler) = self.compiler.as_ref() else { return };
+        self.save_cache();
+    }
+
+    /// Writes the pipeline cache out when the game goes into the background. Nothing is drawn while
+    /// the game is held, so `save_when_idle` does not run then, and the pipelines made since the last
+    /// save were lost (the log had no `pipeline cache written`). Waits 3 s at most for the threads
+    /// that are still making pipelines.
+    pub(crate) fn save_cache_on_hold(&mut self) {
+        if self.cache_path.is_none() || self.pipelines.len() == self.saved_pipelines {
+            return;
+        }
+        let until = Instant::now() + Duration::from_secs(3);
+        while !self.save_cache() && Instant::now() < until {
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    }
+
+    /// Writes the pipeline cache if there are pipelines it lacks and the compiling threads are idle.
+    /// `false` when it could not (a thread was making a pipeline).
+    fn save_cache(&mut self) -> bool {
+        if self.cache_path.is_none() || self.pipelines.len() == self.saved_pipelines {
+            return true;
+        }
+        let Some(compiler) = self.compiler.as_ref() else { return true };
         let device = self.builder.device.clone();
         let (cache, caches, path, read) = (self.cache, &self.compiler_caches, self.cache_path.as_deref(), self.cache_read);
         let saved = compiler.while_idle(|| {
@@ -3843,6 +3868,7 @@ impl Renderer {
             self.last_save = Instant::now();
             self.saved_pipelines = self.pipelines.len();
         }
+        saved
     }
 
     /// The material of a draw whose registers start at `blocks` (1 and up; 0 is no material:

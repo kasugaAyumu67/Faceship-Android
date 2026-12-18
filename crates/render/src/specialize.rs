@@ -150,8 +150,14 @@ pub struct Pool {
 }
 
 impl Pool {
-    /// How many threads to have: half the processors, within reason.
+    /// How many threads to have: half the processors, within reason. On a phone one: every
+    /// compiling thread keeps the cores busy while the game runs, which is what heats the phone
+    /// (DriftDroid's docs: one low-priority shader worker). The pipelines the game needs at once
+    /// are still made, only more slowly, and the generic pipeline draws until then.
     pub fn threads() -> usize {
+        if cfg!(target_os = "android") {
+            return 1;
+        }
         std::thread::available_parallelism().map_or(SPECIALISING, |n| (n.get() / 2).clamp(SPECIALISING, 8))
     }
 
@@ -284,6 +290,19 @@ fn lower_priority() {
     unsafe {
         use windows_sys::Win32::System::Threading::{GetCurrentThread, SetThreadPriority, THREAD_PRIORITY_BELOW_NORMAL};
         SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL);
+    }
+    #[cfg(target_os = "android")]
+    {
+        // Linux (and so Android) nice values are per thread: a `setpriority` on this thread's own id
+        // lowers this thread alone, and only it. Ten steps down from the game's own threads, so
+        // the compiling yields the cores to the game while it is busy (see `Pool::threads`).
+        unsafe extern "C" {
+            fn gettid() -> i32;
+            fn setpriority(which: i32, who: u32, prio: i32) -> i32;
+        }
+        const PRIO_PROCESS: i32 = 0;
+        // SAFETY: only the calling thread's own priority is set; a failure just keeps the default.
+        unsafe { setpriority(PRIO_PROCESS, gettid() as u32, 10) };
     }
     #[cfg(target_os = "macos")]
     {

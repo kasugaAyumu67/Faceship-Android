@@ -255,7 +255,15 @@ impl Dac {
         Next::Stay
     }
 
+    /// Runs the program's commands the game has sent, and times them: the mixing runs on the
+    /// game's own thread (the game writes the mail), so its time is the game's time.
     fn run_pending(&mut self, mem: Mem, out: &mut Vec<Mail>) {
+        let started = std::time::Instant::now();
+        self.run_pending_commands(mem, out);
+        record_mix_time(started.elapsed().as_micros() as u64);
+    }
+
+    fn run_pending_commands(&mut self, mem: Mem, out: &mut Vec<Mail>) {
         if self.rendering() || !self.can_execute {
             return;
         }
@@ -352,3 +360,33 @@ impl Dac {
 
 #[cfg(test)]
 mod tests;
+
+/// Microseconds the sound mixing took on the game's thread since the last report, and how many
+/// times it ran. Reported every 5 seconds, so the log shows how much of the game's time it is.
+static MIX_US: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+static MIX_CALLS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+static MIX_REPORTED: std::sync::Mutex<Option<std::time::Instant>> = std::sync::Mutex::new(None);
+
+fn record_mix_time(us: u64) {
+    use std::sync::atomic::Ordering::Relaxed;
+    MIX_US.fetch_add(us, Relaxed);
+    MIX_CALLS.fetch_add(1, Relaxed);
+    let Ok(mut since) = MIX_REPORTED.lock() else { return };
+    let now = std::time::Instant::now();
+    match *since {
+        None => *since = Some(now),
+        Some(start) if now.duration_since(start) >= std::time::Duration::from_secs(5) => {
+            let calls = MIX_CALLS.swap(0, Relaxed);
+            let total_us = MIX_US.swap(0, Relaxed);
+            if calls > 0 {
+                eprintln!(
+                    "[dsp] the game's sound mixing took {} ms of the last {:.1} s ({calls} runs, on the game's thread)",
+                    total_us / 1000,
+                    now.duration_since(start).as_secs_f64()
+                );
+            }
+            *since = Some(now);
+        }
+        Some(_) => {}
+    }
+}

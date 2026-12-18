@@ -47,8 +47,12 @@ impl Hold {
             return Held::default();
         }
         let away = !self.headset.unwrap_or(self.focused);
-        let still = self.menu || (away && self.in_background == InBackground::Pause);
-        Held { still, hushed: still || (away && self.in_background == InBackground::Mute) }
+        // Android ends a program it leaves in the background without a clean exit, and a game that
+        // goes on there only drains the battery and heats the phone, so on Android the game holds
+        // still whenever it is away, whatever the setting says (the setting is kept for the desktop).
+        let policy = if cfg!(target_os = "android") { InBackground::Pause } else { self.in_background };
+        let still = self.menu || (away && policy == InBackground::Pause);
+        Held { still, hushed: still || (away && policy == InBackground::Mute) }
     }
 
     /// What to ask of the game now, if it differs from what was last asked.

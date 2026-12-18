@@ -9,6 +9,8 @@ members = ["app", "code/*"]
 opt-level = 3
 debug = false
 incremental = false
+# Cross-crate inlining into the generated code (the game's hot paths call into the runtime).
+lto = "thin"
 
 [profile.dev]
 opt-level = 1

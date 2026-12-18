@@ -128,6 +128,8 @@ struct Queue {
     jobs: Vec<Job>,
     /// How many specialised pipelines are being made.
     specialising: usize,
+    /// How many pipelines of any kind are being made (no thread touches its cache otherwise).
+    building: usize,
     stop: bool,
 }
 
@@ -155,7 +157,7 @@ impl Pool {
 
     /// Starts `threads` threads, making pipelines with `build` into `cache`, which they share.
     pub fn new(threads: usize, cache: vk::PipelineCache, build: impl Fn(&Job, vk::PipelineCache) -> Result<vk::Pipeline, String> + Send + Sync + 'static) -> Pool {
-        let shared = Arc::new(Shared { queue: Mutex::new(Queue { jobs: Vec::new(), specialising: 0, stop: false }), wake: Condvar::new() });
+        let shared = Arc::new(Shared { queue: Mutex::new(Queue { jobs: Vec::new(), specialising: 0, building: 0, stop: false }), wake: Condvar::new() });
         let (send, done) = std::sync::mpsc::channel();
         let build = Arc::new(build);
         let threads = (0..threads)
@@ -165,6 +167,19 @@ impl Pool {
             })
             .collect();
         Pool { shared, threads, done }
+    }
+
+    /// Runs `f` while no thread is making a pipeline, and keeps them from starting one until it
+    /// has run, so that their caches can be read and merged. `false`, without running `f`, if one
+    /// is making a pipeline.
+    pub fn while_idle(&self, f: impl FnOnce()) -> bool {
+        let queue = self.shared.queue.lock().unwrap();
+        if queue.building > 0 {
+            return false;
+        }
+        f();
+        drop(queue);
+        true
     }
 
     pub fn push(&self, job: Job) {
@@ -239,6 +254,7 @@ fn work(shared: &Shared, send: &Sender<Done>, build: &dyn Fn(&Job) -> Result<vk:
             let job = queue.jobs.remove(i);
             let special = usize::from(job.words.is_some());
             queue.specialising += special;
+            queue.building += 1;
             drop(queue);
             let building = sb4_perf::timing();
             let pipeline = build(&job);
@@ -246,6 +262,7 @@ fn work(shared: &Shared, send: &Sender<Done>, build: &dyn Fn(&Job) -> Result<vk:
             let sent = send.send(Done { key: job.key, pipeline });
             queue = shared.queue.lock().unwrap();
             queue.specialising -= special;
+            queue.building -= 1;
             if sent.is_err() {
                 return;
             }

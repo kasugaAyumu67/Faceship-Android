@@ -1078,7 +1078,7 @@ struct Units {
     copy_units: u8,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub(crate) struct PipelineKey {
     /// Blend-mode bits that matter for the pipeline.
     blend: u32,
@@ -1744,6 +1744,9 @@ pub struct Renderer {
     cache_path: Option<PathBuf>,
     /// What was read from it at the start (see `specialize::Saved::guarded`).
     cache_read: Option<(usize, u64)>,
+    /// How many pipelines the cache file held when last written, and when (see `save_when_idle`).
+    saved_pipelines: usize,
+    last_save: Instant,
     builder: Arc<Builder>,
     pipelines: FastMap<PipelineKey, vk::Pipeline>,
     /// The threads making specialised pipelines.
@@ -2866,6 +2869,8 @@ impl Renderer {
             compiler_caches,
             cache_path,
             cache_read,
+            saved_pipelines: 0,
+            last_save: Instant::now(),
             builder,
             pipelines: FastMap::default(),
             compiler,
@@ -3679,6 +3684,14 @@ impl Renderer {
         let pipeline = self.builder.build(&generic, None, self.cache)?;
         self.turn_to(Stage::Recording);
         sb4_perf::slow_over("render thread made a generic pipeline", sb4_perf::logging().then_some(started), Duration::from_millis(1));
+        // A pipeline made here stalls the frame. Say which one, and whether the list made ahead of
+        // time (`KINDS`) ought to have had it: the log then shows what to add there.
+        if started.elapsed() >= Duration::from_millis(50) {
+            let listed = KINDS.iter().any(|&(blend, has_alpha, topology, depth_from_texture, cutout)| {
+                blend == generic.blend && has_alpha == generic.has_alpha && topology == generic.topology && depth_from_texture == generic.depth_from_texture && cutout == generic.cutout
+            });
+            eprintln!("[render] a generic pipeline stalled the drawing thread for {} ms (listed in KINDS: {listed}): {generic:?}", started.elapsed().as_millis());
+        }
         if let Some(log) = self.log.as_mut() {
             log.now.pipelines_made += 1;
             log.now.pipeline_us += stats::us(started.elapsed());
@@ -3791,6 +3804,35 @@ impl Renderer {
     fn collect_pipelines(&mut self) {
         while let Some(done) = self.compiler.as_ref().and_then(|c| c.done.try_recv().ok()) {
             self.finish(done);
+        }
+        self.save_when_idle();
+    }
+
+    /// Writes the pipeline cache out while the game runs: at most every minute, and only when
+    /// there are pipelines the file lacks and the compiling threads are idle. The cache was written
+    /// only as the program ended, and Android often ends a program in the background without that
+    /// exit, so the pipelines made were made again at every start.
+    fn save_when_idle(&mut self) {
+        // Reading a cache of 100 MB or more takes a fifth of a second: not often, lest it be felt.
+        const EVERY: Duration = Duration::from_secs(60);
+        if self.cache_path.is_none() || self.pipelines.len() == self.saved_pipelines || self.last_save.elapsed() < EVERY {
+            return;
+        }
+        let Some(compiler) = self.compiler.as_ref() else { return };
+        let device = self.builder.device.clone();
+        let (cache, caches, path, read) = (self.cache, &self.compiler_caches, self.cache_path.as_deref(), self.cache_read);
+        let saved = compiler.while_idle(|| {
+            if !caches.is_empty()
+                && let Err(e) = unsafe { device.merge_pipeline_caches(cache, caches) }
+            {
+                eprintln!("[render] could not put the pipeline caches together: {e}");
+                return;
+            }
+            save_pipeline_cache(&device, cache, path, read);
+        });
+        if saved {
+            self.last_save = Instant::now();
+            self.saved_pipelines = self.pipelines.len();
         }
     }
 

@@ -138,7 +138,8 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: "8.9"
-          cache-disabled: true
+          # Con caché, el build descarga menos dependencias y pega menos veces a Maven Central
+          # (que devuelve 429 "Too Many Requests" a los runners compartidos).
 
       - name: Preparar la firma estable de la app
         env:
@@ -168,7 +169,15 @@ jobs:
         run: |
           set -e
           cd android
-          gradle :app:assembleRelease --no-daemon --stacktrace
+          # Maven Central limita las peticiones de los runners compartidos (HTTP 429): se reintenta
+          # con espera creciente. Un error de código no se arregla así y falla igual en el último intento.
+          for intento in 1 2 3 4; do
+            if gradle :app:assembleRelease --no-daemon --stacktrace; then
+              exit 0
+            fi
+            [ "$intento" -lt 4 ] && { echo "::warning::El build falló (intento $intento). Reintentando en $((intento * 90)) s."; sleep $((intento * 90)); }
+          done
+          exit 1
 
       - name: Verificar el APK (libmain.so con SDL_main, libSDL3.so, arm64)
         run: |

@@ -2205,6 +2205,15 @@ fn data_units(draw: &Draw, blocks: &Blocks, consts: &[u32]) -> u8 {
 const DISPLAY_RETRY: Duration = Duration::from_millis(250);
 const DISPLAY_GONE: Duration = Duration::from_secs(30);
 
+/// Whether a swapchain that the display calls suboptimal is to be made again. On Android it is
+/// not: the swapchain keeps the identity transform while the display is turned (see `gpu.rs`), and
+/// the display then calls it suboptimal at every present. The picture is right, so making it again
+/// at every frame (what this did) only cost time, and the frames that came in between were lost.
+/// A change of size still makes it again: the window's resize does that.
+fn suboptimal_recreates() -> bool {
+    !cfg!(target_os = "android")
+}
+
 /// Whether what showing a picture failed with only means that the swapchain is to be made again,
 /// and then whether the window's surface is too (`Some(true)`); `None` for a real failure.
 fn display_changed(e: vk::Result) -> Option<bool> {
@@ -5027,7 +5036,7 @@ impl Renderer {
                 match acquired {
                     Ok((index, suboptimal)) => {
                         target = Some(index);
-                        if suboptimal {
+                        if suboptimal && suboptimal_recreates() {
                             self.recreate = true;
                         }
                     }
@@ -5679,7 +5688,7 @@ impl Renderer {
             }
             let handed_over = match queued {
                 Ok(suboptimal) => {
-                    self.recreate |= suboptimal;
+                    self.recreate |= suboptimal && suboptimal_recreates();
                     true
                 }
                 Err(e) => match display_changed(e) {

@@ -1800,7 +1800,7 @@ impl App {
                 sb4_input::vr(None);
                 self.menu.vr_fast_forward = false;
                 let picture = self.pace.has_picture();
-                self.menu.settle(picture);
+                self.menu.settle(picture, &mut self.renderer);
                 return Ok(VrStep::Idle);
             }
             sb4_xr::Status::Running { .. } => {}
@@ -2087,7 +2087,7 @@ fn focus_changed(focused: bool) {
 fn settle_now() -> Option<()> {
     with_app(|app| {
         let picture = app.pace.has_picture();
-        app.menu.settle(picture);
+        app.menu.settle(picture, &mut app.renderer);
     })
 }
 

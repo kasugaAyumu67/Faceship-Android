@@ -140,7 +140,31 @@ jobs:
           gradle-version: "8.9"
           cache-disabled: true
 
+      - name: Preparar la firma estable de la app
+        env:
+          KEYSTORE_B64: ${{ secrets.SMG2_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.SMG2_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.SMG2_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.SMG2_KEY_PASSWORD }}
+        run: |
+          set -e
+          # Sin esta clave cada build se firma distinto y la app no se puede actualizar sin borrarla.
+          [ -n "$KEYSTORE_B64" ] || { echo "::error::Falta el secreto SMG2_KEYSTORE_BASE64 (ver el README de firma)."; exit 1; }
+          [ -n "$KEYSTORE_PASSWORD" ] && [ -n "$KEY_ALIAS" ] && [ -n "$KEY_PASSWORD" ] \
+            || { echo "::error::Faltan SMG2_KEYSTORE_PASSWORD, SMG2_KEY_ALIAS o SMG2_KEY_PASSWORD."; exit 1; }
+          echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/smg2-release.keystore"
+          {
+            echo "SMG2_KEYSTORE_FILE=$RUNNER_TEMP/smg2-release.keystore"
+            echo "SMG2_KEYSTORE_PASSWORD=$KEYSTORE_PASSWORD"
+            echo "SMG2_KEY_ALIAS=$KEY_ALIAS"
+            echo "SMG2_KEY_PASSWORD=$KEY_PASSWORD"
+          } >> "$GITHUB_ENV"
+
       - name: Construir el APK
+        env:
+          # Cada build es mayor que el anterior: Android solo instala una actualización con versionCode mayor.
+          SMG2_VERSION_CODE: ${{ github.run_number }}
+          SMG2_VERSION_NAME: "1.0.${{ github.run_number }}"
         run: |
           set -e
           cd android
@@ -150,6 +174,12 @@ jobs:
         run: |
           set -e
           APK=$(ls android/app/build/outputs/apk/release/*.apk | head -n 1)
+          # La firma: debe ser la misma en todos los builds, o no se podrá actualizar la app.
+          APKSIGNER=$(ls -d "$ANDROID_HOME"/build-tools/*/apksigner 2>/dev/null | sort -V | tail -n 1 || true)
+          if [ -n "$APKSIGNER" ]; then
+            echo "Firma del APK (debe ser la misma en todos los builds):"
+            "$APKSIGNER" verify --print-certs "$APK" | grep -i "SHA-256" || true
+          fi
           unzip -l "$APK" | grep -E 'lib/arm64-v8a/(libmain|libSDL3)\.so|classes\.dex|AndroidManifest' || { echo "::error::El APK no trae las librerías esperadas."; exit 1; }
           rm -rf /tmp/apkx && mkdir /tmp/apkx && unzip -q "$APK" 'lib/arm64-v8a/*' -d /tmp/apkx
           NM="$ANDROID_NDK_LATEST_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-nm"

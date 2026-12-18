@@ -25,11 +25,28 @@ android {
         checkReleaseBuilds = false
     }
 
+    signingConfigs {
+        create("release") {
+            // The stable key, from the SMG2_KEYSTORE_* variables that CI sets from its secrets. Android
+            // installs an update only over an app signed with the same key, and the key must not change
+            // between builds: the debug key differs on every CI machine, which is why each build used to
+            // need an uninstall (and so lost the game's data).
+            val path = System.getenv("SMG2_KEYSTORE_FILE")?.takeIf { it.isNotEmpty() }
+            if (path != null) {
+                storeFile = file(path)
+                storePassword = System.getenv("SMG2_KEYSTORE_PASSWORD")
+                keyAlias = System.getenv("SMG2_KEY_ALIAS")
+                keyPassword = System.getenv("SMG2_KEY_PASSWORD")
+            }
+        }
+    }
+
     buildTypes {
         release {
             isMinifyEnabled = false
-            // Debug key for now: every CI build is signed the same way, so builds can update each other.
-            signingConfig = signingConfigs.getByName("debug")
+            // Local builds without the variables fall back to the debug key; CI always has the stable one.
+            val stable = signingConfigs.getByName("release")
+            signingConfig = if (stable.storeFile != null) stable else signingConfigs.getByName("debug")
         }
     }
 

@@ -24,3 +24,7 @@ common-key.bin
 /sdl
 /tools/hd-pack/target
 texture-dump/
+
+# Firma de la app: nunca al repositorio (la llave se guarda como secreto de CI)
+*.keystore
+*.jks
